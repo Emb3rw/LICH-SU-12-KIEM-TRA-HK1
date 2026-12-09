@@ -572,6 +572,51 @@ html[data-theme="light"] .theme-knob{transform:translateX(0)}
   .theme-knob{top:50%;margin-top:-12px}
   html[data-theme="dark"] .theme-knob{transform:translateX(40px)}
 }
+
+/* V6: refined layout, result actions and mobile-safe spacing */
+:root{--panel-shadow:0 12px 34px rgba(0,0,0,.12)}
+body{min-width:320px}
+main{width:min(100%,1080px)}
+#out{min-width:0;scroll-margin-top:84px}
+#out>.card{box-shadow:var(--panel-shadow)}
+.q{position:relative;transition:transform .2s ease,border-color .2s ease,box-shadow .2s ease}
+.q h3{align-items:flex-start;line-height:1.4}
+.qtag{flex:0 0 auto}
+.qt{line-height:1.75;overflow-wrap:anywhere}
+.opts{align-items:stretch}
+.opts .opt{min-width:0;line-height:1.5;border-radius:12px}
+.opts .opt:hover:not(:disabled){border-color:var(--ac);background:var(--acb)}
+.sec-banner{box-shadow:0 6px 20px rgba(0,0,0,.06)}
+.filter-bar{align-items:center}
+.result-actions{display:flex;align-items:stretch;gap:10px;flex-wrap:wrap;margin-top:18px;padding-top:16px;border-top:1px solid var(--bd)}
+.result-actions button{min-height:46px;padding:10px 16px;font-weight:650;border-radius:12px;transition:transform .18s ease,box-shadow .18s ease,background .18s ease}
+.result-actions button:hover{transform:translateY(-2px);box-shadow:0 8px 20px rgba(0,0,0,.14)}
+.result-actions .action-primary{background:linear-gradient(135deg,#635bdf,#4f46e5);border-color:#6258df;color:#fff;box-shadow:0 8px 20px rgba(79,70,229,.24)}
+.result-actions .action-wrong{background:linear-gradient(135deg,#f59e0b,#ea580c);border-color:#ea8b13;color:#fff;box-shadow:0 8px 20px rgba(234,139,19,.2)}
+.result-actions .action-back{background:var(--bg);border-color:var(--bd);color:var(--tx);margin-left:auto}
+#score{margin-top:8px;line-height:1.45}
+#out .card.intro{max-width:700px}
+button{line-height:1.35}
+@media(max-width:700px){
+  main{padding-bottom:calc(84px + var(--safe-bottom))}
+  #out{scroll-margin-top:72px}
+  .result-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .result-actions button{width:100%;min-width:0;padding:10px 8px;font-size:.92rem}
+  .result-actions .action-back{margin-left:0}
+  .result-actions .action-primary{grid-column:1/-1}
+  .filter-bar{gap:7px}
+  .filter-bar .fbtn{min-width:0;white-space:normal;line-height:1.35}
+  .res{justify-content:flex-start;align-items:flex-start}
+  .rb{width:100%;min-width:0}
+  .qpassage{padding:11px}
+  .submit-wrap{border:1px solid var(--bd);border-radius:14px;box-shadow:0 8px 24px rgba(0,0,0,.16);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}
+}
+@media(max-width:390px){
+  .result-actions{grid-template-columns:1fr}
+  .result-actions .action-primary{grid-column:auto}
+  .result-actions button{min-height:46px}
+}
+@media(prefers-reduced-motion:reduce){.q,.result-actions button{transition:none!important}.result-actions button:hover{transform:none}}
 </style>
 </head>
 <body>
@@ -679,6 +724,7 @@ const $=id=>document.getElementById(id);
 })();
 
 let items=[],uploadedImageMap=new Map(),lessons=[],activeLessonIdx=0,qs=[],checked=false,reviewFilter='all',worker=null;
+let wrongOnlyMode=false;
 let manualAnswers=new Map();
 let questionImages=new Map(),passageImages=new Map(),sourcePages=[],cropBitmap=null,cropSelection=null,cropPointer=null,cropScale=1,cropLoadId=0,imageSourceLoadId=0,ocrTimer=null,ocrRunning=false,ocrPending=false,ocrRequestId=0;
 const st=(t,e,id)=>{const el=$(id||'st');el.textContent=t||'';el.className=e?'err':''};
@@ -2009,6 +2055,7 @@ function prepareLessonQuestions(lesson){
   mcqList.forEach((q, idx) => q.localNum = idx + 1);
   tfList.forEach((q, idx) => q.localNum = idx + 1);
   qs = [...mcqList, ...tfList];
+  wrongOnlyMode = false;
 }
 
 let exam=null;
@@ -2286,7 +2333,7 @@ function render(){
     const point10=gradable?(ok/gradable*10).toFixed(2).replace(/\.?0+$/,''):'0';
 
     const t=document.createElement('div');t.className='card';
-    const title=document.createElement('div');title.style.cssText='font-weight:700;color:var(--ac);margin-bottom:4px';title.textContent=exam.name;
+    const title=document.createElement('div');title.style.cssText='font-weight:700;color:var(--ac);margin-bottom:4px';title.textContent=exam.name+(wrongOnlyMode?' · Luyện lại câu sai':'');
     const sc=document.createElement('div');sc.id='score';
     sc.textContent='Kết quả: '+ok+' / '+gradable+' câu đúng  ·  Điểm: '+point10+' / 10';
     const d=document.createElement('div');d.style.margin='6px 0 0';
@@ -2308,22 +2355,53 @@ function render(){
       fbar.appendChild(fb);
     });
 
-    const row=document.createElement('div');row.className='row';
-    const b3=document.createElement('button');b3.className='p';b3.textContent='Làm lại '+exam.name;
-    b3.onclick=()=>{
+    const row=document.createElement('div');row.className='result-actions';
+
+    const bRestart=document.createElement('button');
+    bRestart.type='button';bRestart.className='p action-primary';
+    bRestart.textContent='↻ Làm lại bài';
+    bRestart.onclick=()=>{
       attempt();
       checked=false;
       reviewFilter='all';
       prepareLessonQuestions(currentLesson);
       render();
-      $('out').scrollIntoView({behavior:'smooth'});
+      $('out').scrollIntoView({behavior:'smooth',block:'start'});
     };
-    row.appendChild(b3);
-    if(lessons.length>1){
-      const bBack=document.createElement('button');bBack.textContent='‹ Chọn bài tập khác';
-      bBack.onclick=()=>showLessonHub();
-      row.appendChild(bBack);
+    row.appendChild(bRestart);
+
+    if(wrong>0){
+      const bWrong=document.createElement('button');
+      bWrong.type='button';bWrong.className='action-wrong';
+      bWrong.textContent='✎ Làm lại câu sai ('+wrong+')';
+      bWrong.title='Chỉ luyện lại những câu trả lời sai trong lượt vừa rồi';
+      bWrong.onclick=()=>{
+        const wrongQuestions=qs.filter(q=>getQuestionStatus(q)==='wrong');
+        if(!wrongQuestions.length)return;
+        attempt();
+        qs=wrongQuestions.map(q=>({...q,options:[...q.options],pick:-1}));
+        qs.forEach((q,idx)=>q.localNum=idx+1);
+        wrongOnlyMode=true;
+        checked=false;
+        reviewFilter='all';
+        render();
+        $('out').scrollIntoView({behavior:'smooth',block:'start'});
+      };
+      row.appendChild(bWrong);
     }
+
+    const bBack=document.createElement('button');
+    bBack.type='button';bBack.className='action-back';
+    bBack.textContent='‹ Quay lại';
+    bBack.onclick=()=>{
+      checked=false;
+      reviewFilter='all';
+      wrongOnlyMode=false;
+      if(lessons.length>1)showLessonHub();
+      else showIntro();
+      $('out').scrollIntoView({behavior:'smooth',block:'start'});
+    };
+    row.appendChild(bBack);
     t.append(title,sc,d,fbar,row);o.appendChild(t);
   }
 
